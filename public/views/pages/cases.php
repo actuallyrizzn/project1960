@@ -33,25 +33,25 @@ $queryKeep = static function (array $overrides) use ($filters): string {
     return http_build_query($q);
 };
 ?>
-<div class="row mb-4">
-    <div class="col-12">
-        <h1 class="display-6 fw-bold text-primary mb-3">
-            <i class="bi bi-list-ul me-2"></i>
-            Cases Database
-        </h1>
-        <p class="text-muted">Browse and filter DOJ press releases (<?= $e($total) ?> total cases)</p>
-    </div>
-</div>
+<?= $this->render('partials/page_hero', [
+    'issueNo' => 'Docket',
+    'issueMeta' => $total . ' total cases',
+    'heading' => 'Cases Database',
+    'dek' => 'Browse and filter DOJ press releases (' . $total . ' total cases)',
+    'crumbs' => [['label' => 'Dashboard', 'href' => '/'], ['label' => 'Cases']],
+]) ?>
 
-<div class="card mb-4">
+<div class="container page-body">
+<section class="card filter-bar mb-4" aria-labelledby="filter-heading">
+    <div class="card-header"><h2 id="filter-heading">Filter the docket</h2></div>
     <div class="card-body">
         <form method="GET" action="/cases" class="row g-3">
-            <div class="col-md-3">
+            <div class="col-12 col-lg-4">
                 <label for="search" class="form-label">Search</label>
                 <input type="text" class="form-control" id="search" name="search"
                        value="<?= $e($filters->search) ?>" placeholder="Search titles and content...">
             </div>
-            <div class="col-md-2">
+            <div class="col-6 col-md-3 col-lg-2">
                 <label for="classification" class="form-label">Classification</label>
                 <select class="form-select" id="classification" name="classification">
                     <option value=""<?= $selected($filters->classification, '') ?>>All</option>
@@ -61,7 +61,7 @@ $queryKeep = static function (array $overrides) use ($filters): string {
                     <option value="verified"<?= $selected($filters->classification, 'verified') ?>>Verified</option>
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-6 col-md-3 col-lg-2">
                 <label for="mentions_1960" class="form-label">Mentions 1960</label>
                 <select class="form-select" id="mentions_1960" name="mentions_1960">
                     <option value="">All</option>
@@ -69,7 +69,7 @@ $queryKeep = static function (array $overrides) use ($filters): string {
                     <option value="0"<?= $selected($filters->mentions1960, '0') ?>>No</option>
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-6 col-md-3 col-lg-2">
                 <label for="mentions_crypto" class="form-label">Mentions Crypto</label>
                 <select class="form-select" id="mentions_crypto" name="mentions_crypto">
                     <option value="">All</option>
@@ -77,7 +77,7 @@ $queryKeep = static function (array $overrides) use ($filters): string {
                     <option value="0"<?= $selected($filters->mentionsCrypto, '0') ?>>No</option>
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-6 col-md-3 col-lg-2">
                 <label for="verified_1960" class="form-label">Verified 1960</label>
                 <select class="form-select" id="verified_1960" name="verified_1960">
                     <option value="">All</option>
@@ -85,20 +85,19 @@ $queryKeep = static function (array $overrides) use ($filters): string {
                     <option value="0"<?= $selected($filters->verified1960, '0') ?>>No</option>
                 </select>
             </div>
-            <div class="col-md-1 d-flex align-items-end">
-                <button type="submit" class="btn btn-primary w-100">Filter</button>
+            <div class="col-12 filter-actions">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                <a href="/cases" class="btn btn-outline-secondary">Reset</a>
             </div>
         </form>
-        <div class="mt-2">
-            <a href="/cases" class="btn btn-outline-secondary btn-sm">Reset</a>
-        </div>
     </div>
-</div>
+</section>
 
-<div class="card">
+<section class="card" aria-labelledby="results-heading">
+    <div class="card-header"><h2 id="results-heading">Press releases</h2></div>
     <div class="card-body">
         <div class="table-responsive">
-            <table class="table table-hover">
+            <table class="table table-hover cases-table">
                 <thead>
                     <tr>
                         <th>Title</th>
@@ -115,7 +114,7 @@ $queryKeep = static function (array $overrides) use ($filters): string {
                     <?php foreach ($cases as $case): ?>
                         <tr>
                             <td><?= $e($case['title'] ?? '') ?></td>
-                            <td><?= $e(\Project1960\View::humanDate($case['date'] ?? null)) ?></td>
+                            <td class="text-nowrap"><?= $e(\Project1960\View::humanDate($case['date'] ?? null)) ?></td>
                             <td><?= $e($case['classification'] ?? '') ?></td>
                             <td>
                                 <?php if (!empty($case['mentions_1960'])): ?><span class="badge bg-primary me-1">1960</span><?php endif; ?>
@@ -136,7 +135,7 @@ $queryKeep = static function (array $overrides) use ($filters): string {
                     <li class="page-item<?= $page <= 1 ? ' disabled' : '' ?>">
                         <a class="page-link" href="/cases?<?= $e($queryKeep(['page' => (string) max(1, $page - 1)])) ?>">Prev</a>
                     </li>
-                    <li class="page-item disabled"><span class="page-link">Page <?= $e($page) ?> / <?= $e($total_pages) ?></span></li>
+                    <li class="page-item disabled page-count"><span class="page-link">Page <?= $e($page) ?> / <?= $e($total_pages) ?></span></li>
                     <li class="page-item<?= $page >= $total_pages ? ' disabled' : '' ?>">
                         <a class="page-link" href="/cases?<?= $e($queryKeep(['page' => (string) min($total_pages, $page + 1)])) ?>">Next</a>
                     </li>
@@ -144,4 +143,5 @@ $queryKeep = static function (array $overrides) use ($filters): string {
             </nav>
         <?php endif; ?>
     </div>
+</section>
 </div>

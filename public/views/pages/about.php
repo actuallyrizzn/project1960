@@ -9,9 +9,18 @@ $stats = $stats ?? [
 ];
 $e = static fn (mixed $v): string => \Project1960\View::e($v);
 ?>
+<?= $this->render('partials/page_hero', [
+    'issueNo' => 'About',
+    'issueMeta' => 'Independent research',
+    'heading' => 'About Project 1960',
+    'dek' => 'An open dataset of DOJ prosecutions under 18 U.S.C. § 1960, with a focus on cryptocurrency cases.',
+    'plate' => ['tag' => '18 U.S.C.', 'mark' => '§1960'],
+    'crumbs' => [['label' => 'Dashboard', 'href' => '/'], ['label' => 'About']],
+]) ?>
+
+<div class="container page-body">
 <div class="row">
-    <div class="col-lg-8 mx-auto">
-        <h1 class="display-5 mb-4">About Project 1960</h1>
+    <div class="col-lg-8 mx-auto about-column">
 
         <div class="card mb-4">
             <div class="card-body">
@@ -28,7 +37,7 @@ $e = static fn (mixed $v): string => \Project1960\View::e($v);
             </div>
         </div>
 
-        <div class="card mb-4 border-warning">
+        <div class="card mb-4 callout-card">
             <div class="card-body">
                 <h2 class="h4 card-title">Independent research disclaimer</h2>
                 <p>
@@ -49,7 +58,7 @@ $e = static fn (mixed $v): string => \Project1960\View::e($v);
                 <h2 class="h4 card-title">What we do</h2>
                 <div class="row">
                     <div class="col-md-6">
-                        <h5 class="h6">Data collection</h5>
+                        <h3 class="h6 card-subhead">Data collection</h3>
                         <ul>
                             <li>Scrape DOJ press releases (2009–present)</li>
                             <li>Filter for 18 USC 1960 or cryptocurrency mentions</li>
@@ -58,7 +67,7 @@ $e = static fn (mixed $v): string => \Project1960\View::e($v);
                         </ul>
                     </div>
                     <div class="col-md-6">
-                        <h5 class="h6">AI-powered extraction</h5>
+                        <h3 class="h6 card-subhead">AI-powered extraction</h3>
                         <ul>
                             <li>LLM parsing of press releases</li>
                             <li>Structured rows in a relational schema</li>
@@ -73,7 +82,7 @@ $e = static fn (mixed $v): string => \Project1960\View::e($v);
         <div class="card mb-4">
             <div class="card-body">
                 <h2 class="h4 card-title">Methodology</h2>
-                <h5 class="h6">Pipeline</h5>
+                <h3 class="h6 card-subhead">Pipeline</h3>
                 <ol>
                     <li><strong>Scraping</strong> — collect press releases from the DOJ API.</li>
                     <li><strong>Filtering</strong> — keyword identification of relevant cases.</li>
@@ -90,7 +99,7 @@ $e = static fn (mixed $v): string => \Project1960\View::e($v);
         <div class="card mb-4">
             <div class="card-body">
                 <h2 class="h4 card-title">Relational schema</h2>
-                <pre class="bg-light p-2 rounded mb-3"><code>cases (primary)
+                <pre class="schema-plate mb-3"><code>cases (primary)
    ├─ case_metadata
    ├─ participants
    ├─ case_agencies
@@ -109,23 +118,23 @@ $e = static fn (mixed $v): string => \Project1960\View::e($v);
         <div class="card mb-4">
             <div class="card-body">
                 <h2 class="h4 card-title">Current status</h2>
-                <div class="row">
-                    <div class="col-md-4 text-center mb-3">
-                        <div class="border rounded p-3">
-                            <h3 class="text-primary"><?= $e($stats['total_cases'] ?? 0) ?></h3>
-                            <p class="mb-0">Total cases</p>
+                <div class="row g-3 kpi-row">
+                    <div class="col-12 col-sm-4">
+                        <div class="kpi kpi--plain h-100">
+                            <p class="kpi-label">Total cases</p>
+                            <p class="kpi-value"><?= $e($stats['total_cases'] ?? 0) ?></p>
                         </div>
                     </div>
-                    <div class="col-md-4 text-center mb-3">
-                        <div class="border rounded p-3">
-                            <h3 class="text-success"><?= $e($stats['cases_1960'] ?? 0) ?></h3>
-                            <p class="mb-0">18 USC 1960 mentions</p>
+                    <div class="col-12 col-sm-4">
+                        <div class="kpi kpi--gold h-100">
+                            <p class="kpi-label">18 USC 1960 mentions</p>
+                            <p class="kpi-value"><?= $e($stats['cases_1960'] ?? 0) ?></p>
                         </div>
                     </div>
-                    <div class="col-md-4 text-center mb-3">
-                        <div class="border rounded p-3">
-                            <h3 class="text-warning"><?= $e($stats['cases_crypto'] ?? 0) ?></h3>
-                            <p class="mb-0">Crypto mentions</p>
+                    <div class="col-12 col-sm-4">
+                        <div class="kpi kpi--tan h-100">
+                            <p class="kpi-label">Crypto mentions</p>
+                            <p class="kpi-value"><?= $e($stats['cases_crypto'] ?? 0) ?></p>
                         </div>
                     </div>
                 </div>
@@ -160,4 +169,5 @@ $e = static fn (mixed $v): string => \Project1960\View::e($v);
             </div>
         </div>
     </div>
+</div>
 </div>

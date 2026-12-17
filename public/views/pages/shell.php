@@ -5,9 +5,9 @@ declare(strict_types=1);
 $heading = $heading ?? 'Page';
 $blurb = $blurb ?? '';
 ?>
-<div class="row">
-    <div class="col-12">
-        <h1 class="mb-3"><?= \Project1960\View::e($heading) ?></h1>
-        <p class="text-muted"><?= \Project1960\View::e($blurb) ?></p>
-    </div>
-</div>
+<?= $this->render('partials/page_hero', [
+    'issueNo' => '§1960',
+    'issueMeta' => 'Project 1960',
+    'heading' => $heading,
+    'dek' => $blurb,
+]) ?>
