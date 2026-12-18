@@ -15,76 +15,59 @@ $formatTs = static function (string $ts): string {
     return strlen($ts) >= 19 ? substr($ts, 0, 19) : $ts;
 };
 ?>
-<div class="row mb-4">
-    <div class="col-12">
-        <div class="card mb-4">
-            <div class="card-body">
-                <h1 class="h3 fw-bold text-primary mb-3">
-                    <i class="bi bi-database me-2"></i>
-                    Data Enrichment Progress
-                </h1>
-                <p class="text-muted mb-0">
-                    Progress of AI-powered extraction for <strong>verified 18 U.S.C. § 1960 cases,</strong>
-                    plus the CourtListener pipeline (match, document ingest, OCR, people extract).
-                    The activity feed below covers every stage — not enrichment alone.
-                </p>
+<?php
+$kpis = [
+    ['label' => 'Total Cases', 'value' => $stats['total_cases'] ?? 0, 'tone' => 'plain'],
+    ['label' => 'Mentions 18 USC 1960', 'value' => $stats['mentions_1960'] ?? 0, 'tone' => 'gold'],
+    ['label' => 'Mentions Cryptocurrency', 'value' => $stats['mentions_crypto'] ?? 0, 'tone' => 'tan'],
+    ['label' => 'Verified 1960 Violations', 'value' => $stats['verified_yes'] ?? 0, 'tone' => 'ink'],
+];
+?>
+<?= $this->render('partials/page_hero', [
+    'issueNo' => 'Pipeline',
+    'issueMeta' => 'AI extraction + CourtListener',
+    'heading' => 'Data Enrichment Progress',
+    'dek' => 'Progress of AI-powered extraction for verified 18 U.S.C. § 1960 cases, plus the CourtListener pipeline (match, document ingest, OCR, people extract). The activity feed below covers every stage — not enrichment alone.',
+    'crumbs' => [['label' => 'Dashboard', 'href' => '/'], ['label' => 'Enrichment']],
+]) ?>
+
+<div class="container page-body">
+<section class="row g-3 g-lg-4 mb-4 kpi-row" aria-label="Enrichment totals">
+    <?php foreach ($kpis as $kpi): ?>
+        <div class="col-6 col-lg-3">
+            <div class="kpi kpi--<?= $e($kpi['tone']) ?> h-100">
+                <p class="kpi-label"><?= $e($kpi['label']) ?></p>
+                <p class="kpi-value"><?= $e($kpi['value']) ?></p>
             </div>
         </div>
-    </div>
-</div>
-
-<div class="row mb-4">
-    <div class="col-md-3 mb-3">
-        <div class="card text-center h-100"><div class="card-body">
-            <h3 class="text-primary"><?= $e($stats['total_cases'] ?? 0) ?></h3>
-            <p class="text-muted mb-0">Total Cases</p>
-        </div></div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card text-center h-100"><div class="card-body">
-            <h3 class="text-success"><?= $e($stats['mentions_1960'] ?? 0) ?></h3>
-            <p class="text-muted mb-0">Mentions 18 USC 1960</p>
-        </div></div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card text-center h-100"><div class="card-body">
-            <h3 class="text-info"><?= $e($stats['mentions_crypto'] ?? 0) ?></h3>
-            <p class="text-muted mb-0">Mentions Cryptocurrency</p>
-        </div></div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card text-center h-100"><div class="card-body">
-            <h3 class="text-warning"><?= $e($stats['verified_yes'] ?? 0) ?></h3>
-            <p class="text-muted mb-0">Verified 1960 Violations</p>
-        </div></div>
-    </div>
-</div>
+    <?php endforeach; ?>
+</section>
 
 <div class="row mb-4">
     <div class="col-12">
         <div class="card">
             <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-table me-2"></i>Enrichment Tables Progress</h5>
+                <h2><i class="bi bi-table me-2" aria-hidden="true"></i>Enrichment Tables Progress</h2>
             </div>
             <div class="card-body">
-                <div class="row">
+                <div class="row g-3 g-lg-4">
                     <?php foreach ($cards as $card): ?>
-                        <div class="col-md-6 col-lg-4 mb-4">
-                            <div class="card h-100">
+                        <div class="col-md-6 col-lg-4">
+                            <div class="card progress-card h-100">
                                 <div class="card-body">
                                     <div class="d-flex justify-content-between align-items-center mb-3">
-                                        <h6 class="card-title mb-0">
-                                            <i class="bi <?= $e($card['icon'] ?? '') ?> me-2"></i>
+                                        <h3 class="card-title mb-0">
+                                            <i class="bi <?= $e($card['icon'] ?? '') ?> me-2" aria-hidden="true"></i>
                                             <?= $e($card['label'] ?? '') ?>
-                                        </h6>
+                                        </h3>
                                         <span class="badge <?= $e($card['badge'] ?? 'bg-secondary') ?>"><?= $e($card['count'] ?? 0) ?></span>
                                     </div>
                                     <p class="card-text small text-muted"><?= $e($card['blurb'] ?? '') ?></p>
-                                    <div class="progress" style="height: 6px;">
+                                    <div class="progress" role="progressbar" aria-label="<?= $e($card['label'] ?? '') ?> progress" aria-valuenow="<?= $e($card['percent'] ?? 0) ?>" aria-valuemin="0" aria-valuemax="100">
                                         <div class="progress-bar <?= $e($card['bar'] ?? 'bg-primary') ?>"
                                              style="width: <?= $e($card['percent'] ?? 0) ?>%"></div>
                                     </div>
-                                    <small class="text-muted"><?= $e($card['percent'] ?? 0) ?>% complete</small>
+                                    <small class="progress-note"><?= $e($card['percent'] ?? 0) ?>% complete</small>
                                 </div>
                             </div>
                         </div>
@@ -95,17 +78,17 @@ $formatTs = static function (string $ts): string {
     </div>
 </div>
 
-<div class="row mt-4">
+<div class="row">
     <div class="col-12">
         <div class="card">
-            <div class="card-header bg-light">
-                <h5 class="mb-0"><i class="bi bi-clipboard-data me-2"></i>Recent Pipeline Activity</h5>
-                <small class="text-muted">CourtListener match / ingest / OCR / extract plus Venice enrichment — click a Case ID for details</small>
+            <div class="card-header">
+                <h2><i class="bi bi-clipboard-data me-2" aria-hidden="true"></i>Recent Pipeline Activity</h2>
+                <small class="card-header-note">CourtListener match / ingest / OCR / extract plus Venice enrichment — click a Case ID for details</small>
             </div>
             <div class="card-body p-0">
                 <div class="table-responsive">
-                    <table class="table table-sm table-hover mb-0">
-                        <thead class="table-light">
+                    <table class="table table-sm table-hover mb-0 activity-table">
+                        <thead>
                             <tr>
                                 <th scope="col">Timestamp (UTC)</th>
                                 <th scope="col">Case ID</th>
@@ -159,4 +142,5 @@ $formatTs = static function (string $ts): string {
             </div>
         </div>
     </div>
+</div>
 </div>

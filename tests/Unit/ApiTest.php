@@ -109,7 +109,7 @@ final class ApiTest extends TestCase
         self::assertSame(200, $about->status);
         self::assertStringContainsString('Independent research disclaimer', $about->body);
         self::assertStringContainsString('Methodology', $about->body);
-        self::assertStringContainsString('>2</h3>', $about->body);
+        self::assertStringContainsString('class="kpi-value">2</p>', $about->body);
         self::assertStringContainsString('API key', $about->body);
 
         $fixture->destroy();

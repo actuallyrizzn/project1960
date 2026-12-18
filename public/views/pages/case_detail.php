@@ -8,38 +8,54 @@ $enrichment = $enrichment ?? [];
 $e = static fn (mixed $v): string => \Project1960\View::e($v);
 $meta = $enrichment['metadata'] ?? null;
 ?>
-<div class="mb-3">
-    <a href="/cases" class="btn btn-outline-secondary btn-sm">&larr; Back to cases</a>
-</div>
+<?php
+$heroTags = '';
+if (!empty($case['mentions_1960'])) {
+    $heroTags .= '<span class="badge bg-primary">Mentions 1960</span>';
+}
+if (!empty($case['mentions_crypto'])) {
+    $heroTags .= '<span class="badge bg-success">Crypto</span>';
+}
+if (isset($case['verified_1960']) && (string) $case['verified_1960'] === '1') {
+    $heroTags .= '<span class="badge bg-info">Verified 1960</span>';
+}
+$heroActions = '<a href="/cases" class="btn btn-hero-ghost btn-sm">&larr; Back to cases</a>';
+if (!empty($case['url'])) {
+    $heroActions .= '<a class="btn btn-primary btn-sm" href="' . $e($case['url']) . '" target="_blank" rel="noopener">Press release</a>';
+}
+?>
+<?= $this->render('partials/page_hero', [
+    'issueNo' => 'Case file',
+    'issueMeta' => \Project1960\View::humanDate($case['date'] ?? null),
+    'heading' => (string) ($case['title'] ?? 'Case'),
+    'variant' => 'case',
+    'tagsHtml' => $heroTags,
+    'crumbs' => [['label' => 'Cases', 'href' => '/cases'], ['label' => 'Case file']],
+    'actionsHtml' => $heroActions,
+]) ?>
 
-<div class="card mb-4">
-    <div class="card-body">
-        <h1 class="h3"><?= $e($case['title'] ?? 'Case') ?></h1>
-        <p class="text-muted mb-2">
-            <?= $e(\Project1960\View::humanDate($case['date'] ?? null)) ?>
-            <?php if (!empty($case['url'])): ?>
-                · <a href="<?= $e($case['url']) ?>" target="_blank" rel="noopener">Press release</a>
-            <?php endif; ?>
-        </p>
-        <div class="mb-2">
-            <?php if (!empty($case['mentions_1960'])): ?><span class="badge bg-primary me-1">Mentions 1960</span><?php endif; ?>
-            <?php if (!empty($case['mentions_crypto'])): ?><span class="badge bg-success me-1">Crypto</span><?php endif; ?>
-            <?php if (isset($case['verified_1960']) && (string) $case['verified_1960'] === '1'): ?>
-                <span class="badge bg-info">Verified 1960</span>
-            <?php endif; ?>
+<div class="container page-body">
+<?php if (!empty($case['teaser'])): ?>
+    <?php
+    $teaserPlain = html_entity_decode(strip_tags((string) $case['teaser']), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $teaserPlain = trim(preg_replace('/\s+/u', ' ', $teaserPlain) ?? '');
+    ?>
+    <?php if ($teaserPlain !== ''): ?>
+        <div class="recap-box mb-4">
+            <p class="recap-tag">Summary</p>
+            <p class="mb-0"><?= $e($teaserPlain) ?></p>
         </div>
-        <?php if (!empty($case['teaser'])): ?>
-            <?php
-            $teaserPlain = html_entity_decode(strip_tags((string) $case['teaser']), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            $teaserPlain = trim(preg_replace('/\s+/u', ' ', $teaserPlain) ?? '');
-            ?>
-            <?php if ($teaserPlain !== ''): ?>
-                <p class="text-secondary"><strong>Summary:</strong> <?= $e($teaserPlain) ?></p>
-            <?php endif; ?>
-        <?php endif; ?>
-        <div class="border rounded p-3 bg-light press-release-body"><?= \Project1960\PressReleaseHtml::render(isset($case['body']) ? (string) $case['body'] : null) ?></div>
+    <?php endif; ?>
+<?php endif; ?>
+
+<section class="card mb-4" aria-labelledby="release-heading">
+    <div class="card-header"><h2 id="release-heading">Press release</h2></div>
+    <div class="card-body">
+        <div class="press-release-body"><?= \Project1960\PressReleaseHtml::render(isset($case['body']) ? (string) $case['body'] : null) ?></div>
     </div>
-</div>
+</section>
+
+<h2 class="section-title">Enrichment</h2>
 
 <?php
 $sections = [
@@ -56,10 +72,11 @@ foreach ($sections as $key => $label):
     $data = $enrichment[$key] ?? ($key === 'metadata' ? null : []);
     $isEmpty = $key === 'metadata' ? ($data === null) : ($data === [] || $data === null);
     ?>
-    <div class="card mb-3">
+    <div class="card enrich-card mb-3">
         <div class="card-header">
-            <button class="btn btn-link text-decoration-none p-0" type="button"
+            <button class="btn btn-link section-toggle" type="button"
                     data-bs-toggle="collapse" data-bs-target="#section-<?= $e($key) ?>"
+                    aria-controls="section-<?= $e($key) ?>"
                     aria-expanded="<?= $isEmpty ? 'false' : 'true' ?>">
                 <?= $e($label) ?>
             </button>
@@ -69,7 +86,7 @@ foreach ($sections as $key => $label):
                 <?php if ($isEmpty): ?>
                     <p class="text-muted mb-0">No data.</p>
                 <?php elseif ($key === 'metadata' && is_array($data)): ?>
-                    <dl class="row mb-0">
+                    <dl class="row mb-0 meta-list">
                         <?php foreach ($data as $mk => $mv): ?>
                             <?php if ($mk === 'case_id') {
                                 continue;
@@ -123,19 +140,19 @@ $clEmpty = ($cl['dockets'] ?? []) === []
     && ($cl['documents'] ?? []) === []
     && ($cl['people'] ?? []) === [];
 ?>
-<div class="card mb-4" id="courtlistener-panel">
+<div class="card cl-panel mb-4" id="courtlistener-panel">
     <div class="card-header">
-        <h2 class="h5 mb-0">CourtListener / RECAP</h2>
+        <h2>CourtListener / RECAP</h2>
     </div>
     <div class="card-body">
         <?php if ($clEmpty): ?>
             <p class="text-muted mb-0">No linked CourtListener docket yet.</p>
         <?php else: ?>
-            <h3 class="h6">Linked dockets</h3>
+            <h3 class="cl-subhead">Linked dockets</h3>
             <?php if (($cl['dockets'] ?? []) === []): ?>
                 <p class="text-muted">None.</p>
             <?php else: ?>
-                <ul class="list-unstyled">
+                <ul class="list-unstyled cl-dockets">
                     <?php foreach ($cl['dockets'] as $d): ?>
                         <?php
                         $clId = (int) ($d['cl_docket_id'] ?? 0);
@@ -145,7 +162,7 @@ $clEmpty = ($cl['dockets'] ?? []) === []
                             : '';
                         $label = trim((string) ($d['docket_number'] ?? $clName));
                         ?>
-                        <li class="mb-1">
+                        <li>
                             <?php if ($clHref !== ''): ?>
                                 <a href="<?= $e($clHref) ?>" target="_blank" rel="noopener noreferrer">CL #<?= $e((string) $clId) ?></a>
                             <?php else: ?>
@@ -165,7 +182,7 @@ $clEmpty = ($cl['dockets'] ?? []) === []
                 </ul>
             <?php endif; ?>
 
-            <h3 class="h6 mt-3">Documents</h3>
+            <h3 class="cl-subhead">Documents</h3>
             <?php if (($cl['documents'] ?? []) === []): ?>
                 <p class="text-muted">None ingested.</p>
             <?php else: ?>
@@ -201,11 +218,11 @@ $clEmpty = ($cl['dockets'] ?? []) === []
                 </div>
             <?php endif; ?>
 
-            <h3 class="h6 mt-3">Extracted people</h3>
+            <h3 class="cl-subhead">Extracted people</h3>
             <?php if (($cl['people'] ?? []) === []): ?>
                 <p class="text-muted mb-0">None yet.</p>
             <?php else: ?>
-                <ul class="mb-0">
+                <ul class="cl-people mb-0">
                     <?php foreach ($cl['people'] as $p): ?>
                         <li>
                             <?= $e($p['display_name'] ?? '') ?>
@@ -219,7 +236,7 @@ $clEmpty = ($cl['dockets'] ?? []) === []
             <?php endif; ?>
 
             <?php if (($cl['charges'] ?? []) !== []): ?>
-                <h3 class="h6 mt-3">CL charges</h3>
+                <h3 class="cl-subhead">CL charges</h3>
                 <ul>
                     <?php foreach ($cl['charges'] as $ch): ?>
                         <li><?= $e($ch['charge_description'] ?? '') ?>
@@ -230,4 +247,5 @@ $clEmpty = ($cl['dockets'] ?? []) === []
             <?php endif; ?>
         <?php endif; ?>
     </div>
+</div>
 </div>

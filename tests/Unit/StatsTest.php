@@ -75,7 +75,7 @@ final class StatsTest extends TestCase
 
         self::assertSame(200, $response->status);
         self::assertStringContainsString('Project 1960 Dashboard', $response->body);
-        self::assertStringContainsString('>2</h2>', $response->body); // total cases
+        self::assertStringContainsString('class="kpi-value">2</p>', $response->body); // total cases
         self::assertStringContainsString('Verified 1960', $response->body);
         self::assertStringContainsString('case_metadata', $response->body);
 

@@ -12,85 +12,68 @@ $stats = $stats ?? [
     'enrichment' => [],
 ];
 $e = static fn (mixed $v): string => \Project1960\View::e($v);
+
+$kpis = [
+    ['label' => 'Total Cases', 'value' => $stats['total_cases'], 'tone' => 'plain'],
+    ['label' => 'Verified 1960', 'value' => $stats['verified_yes'], 'tone' => 'gold'],
+    ['label' => 'Not 1960', 'value' => $stats['verified_no'], 'tone' => 'tan'],
+    ['label' => 'Unprocessed 1960', 'value' => $stats['unprocessed_1960'], 'tone' => 'ink'],
+];
 ?>
-<div class="row mb-4">
-    <div class="col-12">
-        <h1 class="display-5 fw-bold text-primary mb-3">
-            <i class="bi bi-graph-up me-2"></i>
-            Project 1960 Dashboard
-        </h1>
-        <p class="lead text-muted">
-            Explore and analyze Department of Justice press releases for 18 USC 1960 violations
-        </p>
-    </div>
-</div>
+<?= $this->render('partials/page_hero', [
+    'issueNo' => '§1960',
+    'issueMeta' => 'DOJ press-release docket',
+    'heading' => 'Project 1960 Dashboard',
+    'dek' => 'Explore and analyze Department of Justice press releases for 18 USC 1960 violations',
+    'plate' => ['tag' => '18 U.S.C.', 'mark' => '§1960'],
+    'actionsHtml' => '<a class="btn btn-primary" href="/cases">Browse cases</a>'
+        . '<a class="btn btn-hero-ghost" href="/patterns">Network patterns</a>',
+]) ?>
 
-<div class="row mb-4">
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card h-100">
-            <div class="card-body text-center">
-                <h2 class="mb-0 fw-bold"><?= $e($stats['total_cases']) ?></h2>
-                <p class="mb-0 opacity-75">Total Cases</p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card success h-100">
-            <div class="card-body text-center">
-                <h2 class="mb-0 fw-bold"><?= $e($stats['verified_yes']) ?></h2>
-                <p class="mb-0 opacity-75">Verified 1960</p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card warning h-100">
-            <div class="card-body text-center">
-                <h2 class="mb-0 fw-bold"><?= $e($stats['verified_no']) ?></h2>
-                <p class="mb-0 opacity-75">Not 1960</p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card info h-100">
-            <div class="card-body text-center">
-                <h2 class="mb-0 fw-bold"><?= $e($stats['unprocessed_1960']) ?></h2>
-                <p class="mb-0 opacity-75">Unprocessed 1960</p>
-            </div>
-        </div>
-    </div>
-</div>
-
-<div class="row mb-4">
-    <div class="col-md-6 mb-3">
-        <div class="card h-100">
-            <div class="card-body">
-                <h5 class="card-title">Mentions Analysis</h5>
-                <div class="row text-center">
-                    <div class="col-6">
-                        <h3 class="text-primary fw-bold"><?= $e($stats['mentions_1960']) ?></h3>
-                        <p class="text-muted mb-0">Mention 18 USC 1960</p>
-                    </div>
-                    <div class="col-6">
-                        <h3 class="text-success fw-bold"><?= $e($stats['mentions_crypto']) ?></h3>
-                        <p class="text-muted mb-0">Mention Cryptocurrency</p>
-                    </div>
+<div class="container page-body">
+    <section class="row g-3 g-lg-4 mb-4 kpi-row" aria-label="Case totals">
+        <?php foreach ($kpis as $kpi): ?>
+            <div class="col-6 col-lg-3">
+                <div class="kpi kpi--<?= $e($kpi['tone']) ?> h-100">
+                    <p class="kpi-label"><?= $e($kpi['label']) ?></p>
+                    <p class="kpi-value"><?= $e($kpi['value']) ?></p>
                 </div>
             </div>
+        <?php endforeach; ?>
+    </section>
+
+    <div class="row g-3 g-lg-4 mb-4">
+        <div class="col-md-6">
+            <section class="card h-100" aria-labelledby="mentions-heading">
+                <div class="card-header"><h2 id="mentions-heading">Mentions Analysis</h2></div>
+                <div class="card-body">
+                    <div class="row g-3 stat-pairs">
+                        <div class="col-6">
+                            <p class="stat-pair-value"><?= $e($stats['mentions_1960']) ?></p>
+                            <p class="stat-pair-label">Mention 18 USC 1960</p>
+                        </div>
+                        <div class="col-6">
+                            <p class="stat-pair-value"><?= $e($stats['mentions_crypto']) ?></p>
+                            <p class="stat-pair-label">Mention Cryptocurrency</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
         </div>
-    </div>
-    <div class="col-md-6 mb-3">
-        <div class="card h-100">
-            <div class="card-body">
-                <h5 class="card-title">Enrichment Progress</h5>
-                <ul class="list-unstyled mb-0">
-                    <?php foreach (($stats['enrichment'] ?? []) as $table => $count): ?>
-                        <li class="d-flex justify-content-between border-bottom py-1">
-                            <span><?= $e($table) ?></span>
-                            <strong><?= $e($count) ?></strong>
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
-            </div>
+        <div class="col-md-6">
+            <section class="card h-100" aria-labelledby="enrichment-heading">
+                <div class="card-header"><h2 id="enrichment-heading">Enrichment Progress</h2></div>
+                <div class="card-body">
+                    <ul class="tally-list">
+                        <?php foreach (($stats['enrichment'] ?? []) as $table => $count): ?>
+                            <li>
+                                <span><?= $e($table) ?></span>
+                                <strong><?= $e($count) ?></strong>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            </section>
         </div>
     </div>
 </div>
