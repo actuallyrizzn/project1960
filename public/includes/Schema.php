@@ -301,6 +301,10 @@ final class Schema
         // CL-M1 — ambiguous / low-confidence match review queue
         // No FK to cases: live doj_cases.db legacy `cases` may lack a PK SQLite accepts for FK.
         self::ensureMatchReviewsTable($pdo);
+        self::ensureMatchFailuresTable($pdo);
+
+        // CL-I5 — pending-documents worklist for linked dockets with PACER-only docs
+        self::ensurePendingDocumentsTable($pdo);
 
         // Shared pipeline + enrichment activity feed (Enrichment page)
         (new ActivityLog($pdo))->ensureTable();
@@ -518,6 +522,59 @@ final class Schema
                 "ALTER TABLE courtlistener_documents ADD COLUMN download_status TEXT NOT NULL DEFAULT 'none'"
             );
         }
+        if (!in_array('download_attempts', $names, true)) {
+            $pdo->exec(
+                'ALTER TABLE courtlistener_documents ADD COLUMN download_attempts INTEGER NOT NULL DEFAULT 0'
+            );
+        }
+        if (!in_array('last_download_error', $names, true)) {
+            $pdo->exec('ALTER TABLE courtlistener_documents ADD COLUMN last_download_error TEXT');
+        }
+    }
+
+    /** Consecutive match error tracking / HTTP 400 quarantine (stops infinite hourly retries). */
+    private static function ensureMatchFailuresTable(PDO $pdo): void
+    {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS cl_match_failures (
+                case_id TEXT PRIMARY KEY,
+                error_count INTEGER NOT NULL DEFAULT 0,
+                last_status_code INTEGER,
+                last_error TEXT,
+                first_failed_at TEXT,
+                last_failed_at TEXT,
+                quarantined_at TEXT
+            )'
+        );
+        $pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_cl_match_failures_quarantined
+             ON cl_match_failures(quarantined_at)'
+        );
+    }
+
+    /** Pending-documents worklist for matched dockets whose PACER docs are not yet on RECAP. */
+    private static function ensurePendingDocumentsTable(PDO $pdo): void
+    {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS cl_pending_documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cl_docket_id INTEGER NOT NULL UNIQUE,
+                case_id TEXT,
+                wanted_docs TEXT NOT NULL DEFAULT \'all\',
+                status TEXT NOT NULL DEFAULT \'pending_download\',
+                added_at TEXT NOT NULL,
+                last_checked_at TEXT,
+                check_count INTEGER NOT NULL DEFAULT 0,
+                consecutive_errors INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                updated_at TEXT NOT NULL,
+                CHECK (status IN (\'pending_download\', \'available\', \'downloaded\', \'unavailable_permanent\'))
+            )'
+        );
+        $pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_cl_pending_docs_status
+             ON cl_pending_documents(status, last_checked_at)'
+        );
     }
 
     /**

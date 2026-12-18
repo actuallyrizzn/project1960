@@ -21,6 +21,7 @@ use Project1960\CourtListener\MatchBatchStats;
 use Project1960\CourtListener\MatchCliOptions;
 use Project1960\CourtListener\SdkSearchGateway;
 use Project1960\CourtListenerDocketStore;
+use Project1960\CourtListenerMatchFailureStore;
 use Project1960\CourtListenerMatchReviewStore;
 use Project1960\Database;
 use Project1960\Schema;
@@ -73,10 +74,12 @@ try {
     exit(1);
 }
 
+$reviews = new CourtListenerMatchReviewStore($pdo);
+$failures = new CourtListenerMatchFailureStore($pdo);
 $matcher = new DocketMatcher(
     new SdkSearchGateway($client),
     new CourtListenerDocketStore($pdo),
-    new CourtListenerMatchReviewStore($pdo),
+    $reviews,
     $pdo,
 );
 
@@ -102,6 +105,9 @@ foreach ($seeds as $i => $seed) {
     }
     try {
         $result = $matcher->matchOne($seed, dryRun: $options->dryRun);
+        if (!$options->dryRun) {
+            $failures->clear((string) $seed['case_id']);
+        }
         $stats->record($result['outcome']);
         if ($options->verbose) {
             fwrite(STDOUT, sprintf(
@@ -127,14 +133,27 @@ foreach ($seeds as $i => $seed) {
         break;
     } catch (Throwable $e) {
         $stats->recordError();
-        fwrite(STDERR, 'Error on ' . $seed['case_id'] . ': ' . $e->getMessage() . "\n");
+        $caseId = (string) $seed['case_id'];
+        fwrite(STDERR, 'Error on ' . $caseId . ': ' . $e->getMessage() . "\n");
         if (!$options->dryRun) {
+            $quar = $failures->recordFailure($caseId, $e->getMessage(), (int) $e->getCode());
             $activity->record(
                 ActivityLog::STAGE_CL_MATCH,
                 ActivityLog::STATUS_ERROR,
                 'error: ' . $e->getMessage(),
-                (string) $seed['case_id']
+                $caseId
             );
+            if ($quar['newly_quarantined']) {
+                $reviews->flag($caseId, CourtListenerMatchFailureStore::QUARANTINE_REASON, []);
+                $qMsg = sprintf(
+                    'QUARANTINED %s after %d consecutive HTTP 400 errors: %s',
+                    $caseId,
+                    $quar['count'],
+                    $e->getMessage()
+                );
+                fwrite(STDERR, $qMsg . "\n");
+                $activity->record(ActivityLog::STAGE_CL_MATCH, ActivityLog::STATUS_ERROR, $qMsg, $caseId);
+            }
         }
     }
 }

@@ -18,13 +18,17 @@ final class DocumentDownloader
     public const STATUS_DONE = 'done';
     public const STATUS_SKIPPED_PACER = 'skipped_pacer';
     public const STATUS_FAILED = 'failed';
+    public const STATUS_FAILED_PERMANENT = 'failed_permanent';
+    public const DEFAULT_MAX_ATTEMPTS = 3;
 
     public function __construct(
         private HttpFetcher $http,
         private CourtListenerDocumentStore $docs,
         private PDO $pdo,
         private string $storageDir,
+        private int $maxAttempts = self::DEFAULT_MAX_ATTEMPTS,
     ) {
+        $this->maxAttempts = max(1, $this->maxAttempts);
     }
 
     public static function defaultStorageDir(?string $projectRoot = null): string
@@ -41,11 +45,13 @@ final class DocumentDownloader
             "SELECT cl_document_id, filepath_or_url, local_path, download_status
              FROM courtlistener_documents
              WHERE (download_status IS NULL OR download_status IN ('none', 'failed'))
+               AND COALESCE(download_attempts, 0) < :maxAttempts
                AND filepath_or_url IS NOT NULL
                AND filepath_or_url != ''
              ORDER BY cl_document_id
              LIMIT :lim"
         );
+        $stmt->bindValue(':maxAttempts', $this->maxAttempts, PDO::PARAM_INT);
         $stmt->bindValue(':lim', max(1, $limit), PDO::PARAM_INT);
         $stmt->execute();
 
@@ -106,14 +112,14 @@ final class DocumentDownloader
 
         $resp = $this->http->get($url);
         if (!$resp['ok'] || $resp['body'] === '') {
-            $this->setDownloadMeta($clDocumentId, self::STATUS_FAILED, null, null);
-            $err = $resp['error'] ?? ('http_' . $resp['status']);
-            $this->logActivity($clDocumentId, self::STATUS_FAILED, (string) $err);
+            $err = (string) ($resp['error'] ?? ('http_' . $resp['status']));
+            $permanent = $this->recordDownloadFailure($clDocumentId, $row, $err);
 
             return [
                 'status' => self::STATUS_FAILED,
                 'cl_document_id' => $clDocumentId,
                 'error' => $err,
+                'permanent' => $permanent,
             ];
         }
 
@@ -126,13 +132,17 @@ final class DocumentDownloader
         $rel = $clDocumentId . '_' . substr($sha, 0, 12) . $ext;
         $abs = rtrim($this->storageDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $rel;
         if (file_put_contents($abs, $resp['body']) === false) {
-            $this->setDownloadMeta($clDocumentId, self::STATUS_FAILED, null, null);
-            $this->logActivity($clDocumentId, self::STATUS_FAILED, 'write_failed');
+            $permanent = $this->recordDownloadFailure($clDocumentId, $row, 'write_failed');
 
-            return ['status' => self::STATUS_FAILED, 'cl_document_id' => $clDocumentId, 'error' => 'write_failed'];
+            return [
+                'status' => self::STATUS_FAILED,
+                'cl_document_id' => $clDocumentId,
+                'error' => 'write_failed',
+                'permanent' => $permanent,
+            ];
         }
 
-        $this->setDownloadMeta($clDocumentId, self::STATUS_DONE, $abs, $sha);
+        $this->setDownloadMeta($clDocumentId, self::STATUS_DONE, $abs, $sha, 0, null);
         $this->logActivity($clDocumentId, self::STATUS_DONE, 'saved ' . basename($abs));
 
         return [
@@ -158,13 +168,36 @@ final class DocumentDownloader
         }
     }
 
-    private function setDownloadMeta(int $id, string $status, ?string $path, ?string $sha): void
+    /** @param array<string, mixed> $row */
+    private function recordDownloadFailure(int $id, array $row, string $error): bool
     {
+        $attempts = ((int) ($row['download_attempts'] ?? 0)) + 1;
+        $permanent = $attempts >= $this->maxAttempts;
+        $status = $permanent ? self::STATUS_FAILED_PERMANENT : self::STATUS_FAILED;
+        $this->setDownloadMeta($id, $status, null, null, $attempts, $error);
+        $note = $permanent
+            ? sprintf('quarantined after %d failures: %s', $attempts, $error)
+            : $error;
+        $this->logActivity($id, self::STATUS_FAILED, $note);
+
+        return $permanent;
+    }
+
+    private function setDownloadMeta(
+        int $id,
+        string $status,
+        ?string $path,
+        ?string $sha,
+        ?int $attempts = null,
+        ?string $lastError = null,
+    ): void {
         $stmt = $this->pdo->prepare(
             'UPDATE courtlistener_documents
              SET download_status = :st,
                  local_path = COALESCE(:path, local_path),
                  content_sha256 = COALESCE(:sha, content_sha256),
+                 download_attempts = COALESCE(:attempts, download_attempts),
+                 last_download_error = :last_err,
                  updated_at = :updated
              WHERE cl_document_id = :id'
         );
@@ -178,6 +211,16 @@ final class DocumentDownloader
             $stmt->bindValue(':sha', null, PDO::PARAM_NULL);
         } else {
             $stmt->bindValue(':sha', $sha);
+        }
+        if ($attempts === null) {
+            $stmt->bindValue(':attempts', null, PDO::PARAM_NULL);
+        } else {
+            $stmt->bindValue(':attempts', $attempts, PDO::PARAM_INT);
+        }
+        if ($lastError === null) {
+            $stmt->bindValue(':last_err', null, PDO::PARAM_NULL);
+        } else {
+            $stmt->bindValue(':last_err', mb_substr($lastError, 0, 500));
         }
         $stmt->bindValue(':updated', gmdate('c'));
         $stmt->bindValue(':id', $id, PDO::PARAM_INT);

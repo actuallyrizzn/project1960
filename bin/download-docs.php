@@ -65,6 +65,9 @@ foreach ($pending as $i => $row) {
         $result = $dl->downloadOne($id, dryRun: $dryRun);
         $st = $result['status'];
         $counts[$st] = ($counts[$st] ?? 0) + 1;
+        if (!empty($result['permanent'])) {
+            fwrite(STDERR, sprintf("QUARANTINED download doc #%d: %s\n", $id, (string) ($result['error'] ?? 'failed')));
+        }
         if ($verbose) {
             fwrite(STDOUT, sprintf("  %d → %s\n", $id, $st));
         }

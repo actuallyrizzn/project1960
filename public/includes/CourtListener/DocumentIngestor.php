@@ -5,6 +5,7 @@ namespace Project1960\CourtListener;
 
 use Project1960\CourtListenerDocumentStore;
 use Project1960\ActivityLog;
+use Project1960\PendingDocumentStore;
 use PDO;
 
 /**
@@ -62,7 +63,7 @@ final class DocumentIngestor
     }
 
     /**
-     * @return array{docket_id: int, entries_seen: int, documents_upserted: int, dry_run: bool}
+     * @return array{docket_id: int, entries_seen: int, documents_upserted: int, free_docs: int, pacer_only_docs: int, dry_run: bool}
      */
     public function ingestDocket(int $clDocketId, bool $dryRun = false, int $pageSize = 50): array
     {
@@ -83,6 +84,8 @@ final class DocumentIngestor
         // Queue = linked cases only (linkedDocketIds). For every entry we already
         // fetched: always keep the description; also keep RECAP docs when present.
         $mapped = [];
+        $freeDocs = 0;
+        $pacerOnlyDocs = 0;
         foreach ($entryRows as $entry) {
             if (!is_array($entry)) {
                 continue;
@@ -102,6 +105,11 @@ final class DocumentIngestor
                 $doc = $this->mapRecapRow($row, $clDocketId, $entry);
                 if ($doc !== null) {
                     $mapped[(int) $doc['cl_document_id']] = $doc;
+                    if (!empty($doc['filepath_or_url'])) {
+                        $freeDocs++;
+                    } elseif (($row['is_sealed'] ?? null) !== true) {
+                        $pacerOnlyDocs++;
+                    }
                 }
             }
         }
@@ -116,6 +124,10 @@ final class DocumentIngestor
                 }
                 $upserted++;
             }
+            if ($pacerOnlyDocs > 0 || $freeDocs === 0) {
+                $caseId = (new ActivityLog($this->pdo))->caseIdForDocket($clDocketId);
+                (new PendingDocumentStore($this->pdo))->enqueue($clDocketId, $caseId, 'all');
+            }
             $this->logActivity($clDocketId, $upserted, count($entryRows));
         } else {
             $upserted = count($mapped);
@@ -125,6 +137,8 @@ final class DocumentIngestor
             'docket_id' => $clDocketId,
             'entries_seen' => count($entryRows),
             'documents_upserted' => $upserted,
+            'free_docs' => $freeDocs,
+            'pacer_only_docs' => $pacerOnlyDocs,
             'dry_run' => $dryRun,
         ];
     }
@@ -188,9 +202,15 @@ final class DocumentIngestor
         if (!is_numeric($id) || (int) $id <= 0) {
             return null;
         }
-        $filepath = $this->resolveFileUrl(
-            $row['filepath_local'] ?? $row['filepath_ia'] ?? $row['absolute_url'] ?? null
-        );
+        // Only resolve free file paths when CL does not mark the doc unavailable.
+        // Never fall back to absolute_url (e.g. /docket/...) — that is an HTML page, not S3 storage.
+        $filepath = null;
+        if (($row['is_available'] ?? null) !== false) {
+            $local = isset($row['filepath_local']) && is_string($row['filepath_local']) ? trim($row['filepath_local']) : '';
+            $ia = isset($row['filepath_ia']) && is_string($row['filepath_ia']) ? trim($row['filepath_ia']) : '';
+            $rawUrl = $local !== '' ? $local : ($ia !== '' ? $ia : null);
+            $filepath = $this->resolveFileUrl($rawUrl);
+        }
         $hasText = !empty($row['plain_text']);
         $entryNum = $row['entry_number'] ?? $entry['entry_number'] ?? $entry['entryNumber'] ?? null;
         $bytes = $row['file_size'] ?? $row['size'] ?? null;

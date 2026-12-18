@@ -16,6 +16,7 @@ final class ActivityLog
 {
     public const STAGE_CL_MATCH = 'cl_match';
     public const STAGE_CL_INGEST = 'cl_ingest';
+    public const STAGE_CL_RECHECK = 'cl_recheck';
     public const STAGE_CL_DOWNLOAD = 'cl_download';
     public const STAGE_CL_OCR = 'cl_ocr';
     public const STAGE_CL_EXTRACT = 'cl_extract';

@@ -587,4 +587,36 @@ final class DocketMatcherTest extends TestCase
         $out = $gw->search(['q' => '1:24', 'type' => 'd']);
         self::assertSame(42, $out['results'][0]['docket_id']);
     }
+
+    public function testBuildQueryStripsUnbalancedQuotesOnTruncationAndParties(): void
+    {
+        // Regression for seed 2a1d8c53-67be-42a4-bb3f-abbe7dede5bc (curly quote at char 60).
+        $title = 'Ohio Resident Charged with Operating Darknet-Based Bitcoin “Mixer,” which Laundered Over $300 Million';
+        $q = $this->matcher->buildQuery([
+            'case_id' => '2a1d8c53-67be-42a4-bb3f-abbe7dede5bc',
+            'title' => $title,
+            'party_names' => [],
+        ]);
+        self::assertStringNotContainsString('“', $q);
+        self::assertStringNotContainsString('"', $q);
+        self::assertSame('Ohio Resident Charged with Operating Darknet-Based Bitcoin', $q);
+
+        // Corporate query with embedded quotes stays cleanly balanced.
+        $corp = $this->matcher->buildQuery([
+            'party_names' => ['Acme "Shadow" Holdings LLC'],
+        ]);
+        self::assertSame('"Acme Shadow Holdings"', $corp);
+
+        // Free-text party with curly quotes strips quotes; apostrophes stay intact.
+        $party = $this->matcher->buildQuery([
+            'party_names' => ['John “The Ghost” O’Brien'],
+        ]);
+        self::assertSame('John The Ghost O’Brien', $party);
+
+        // v. clause strips straight quotes.
+        $vs = $this->matcher->buildQuery([
+            'title' => 'United States v. Jane "Alias" Doe',
+        ]);
+        self::assertSame('Jane Alias Doe', $vs);
+    }
 }

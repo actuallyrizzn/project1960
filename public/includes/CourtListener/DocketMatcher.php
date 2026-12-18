@@ -342,7 +342,8 @@ final class DocketMatcher
                 LEFT JOIN case_metadata m ON m.case_id = c.id
                 LEFT JOIN case_courtlistener_links l ON l.case_id = c.id
                 LEFT JOIN cl_match_reviews r ON r.case_id = c.id
-                WHERE l.case_id IS NULL AND r.case_id IS NULL';
+                LEFT JOIN cl_match_failures f ON f.case_id = c.id
+                WHERE l.case_id IS NULL AND r.case_id IS NULL AND f.quarantined_at IS NULL';
         if ($verifiedOnly) {
             // Chokepoint drip: crypto mentions and/or verified §1960 — not press-only noise.
             $sql .= ' AND (CAST(c.verified_1960 AS INTEGER) = 1 OR CAST(c.mentions_crypto AS INTEGER) = 1)';
@@ -435,7 +436,10 @@ final class DocketMatcher
             }
             $q = $this->isCorporateParty($party)
                 ? $this->corporateQuery($party)
-                : $party;
+                : $this->sanitizeSearchQuery($party);
+            if ($q === '') {
+                continue;
+            }
             $key = strtolower($q);
             if (!isset($seen[$key])) {
                 $seen[$key] = true;
@@ -450,13 +454,52 @@ final class DocketMatcher
         if ($out === [] && !empty($seed['title'])) {
             $title = trim((string) $seed['title']);
             if (preg_match('/\bv\.?\s+(.+)$/i', $title, $m)) {
-                $out[] = trim($m[1]);
+                $q = $this->sanitizeSearchQuery($m[1]);
             } else {
-                $out[] = mb_substr($title, 0, 60);
+                $q = $this->truncateQuery($title, 60);
+            }
+            if ($q !== '') {
+                $out[] = $q;
             }
         }
 
         return $out !== [] ? $out : ['1960'];
+    }
+
+    /**
+     * Strip double-quote characters (straight and Unicode) and control bytes so
+     * CourtListener's query parser never rejects free text with "unbalanced quotes".
+     */
+    public function sanitizeSearchQuery(string $q): string
+    {
+        $q = str_replace(
+            ['"', "\u{201C}", "\u{201D}", "\u{201E}", "\u{201F}", "\u{00AB}", "\u{00BB}", "\u{2033}", "\u{FF02}"],
+            '',
+            $q
+        );
+        $q = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $q) ?? $q;
+        $q = preg_replace('/\s+/u', ' ', $q) ?? $q;
+
+        return trim($q);
+    }
+
+    /**
+     * Sanitize and truncate a title fallback query without slicing mid-word or
+     * leaving dangling quotes/punctuation.
+     */
+    public function truncateQuery(string $s, int $maxLen = 60): string
+    {
+        $clean = $this->sanitizeSearchQuery($s);
+        if (mb_strlen($clean) <= $maxLen) {
+            return trim($clean, " \t,;:-–—");
+        }
+        $slice = mb_substr($clean, 0, $maxLen);
+        $lastSpace = mb_strrpos($slice, ' ');
+        if ($lastSpace !== false && $lastSpace >= 20) {
+            $slice = mb_substr($slice, 0, $lastSpace);
+        }
+
+        return trim($slice, " \t,;:-–—");
     }
 
     public function isCorporateParty(string $name): bool
@@ -474,9 +517,12 @@ final class DocketMatcher
         // Strip curly apostrophes for search
         $name = str_replace(["\u{2019}", '’'], "'", $name);
         $core = preg_replace('/,?\s+(inc\.?|llc|l\.l\.c\.|corp\.?|corporation|ltd\.?|limited|co\.)\s*$/i', '', $name) ?? $name;
-        $core = trim($core, " \t\"'");
+        $core = trim($this->sanitizeSearchQuery($core), " \t\"'");
         if ($core === '') {
-            $core = $name;
+            $core = trim($this->sanitizeSearchQuery($name), " \t\"'");
+        }
+        if ($core === '') {
+            return '';
         }
 
         return '"' . $core . '"';

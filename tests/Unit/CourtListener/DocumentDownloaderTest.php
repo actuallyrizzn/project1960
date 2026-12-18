@@ -210,4 +210,29 @@ final class DocumentDownloaderTest extends TestCase
         self::assertSame(DocumentDownloader::STATUS_DONE, $r['status']);
         self::assertStringEndsWith('.html', $r['path']);
     }
+
+    public function testQuarantinesDocumentAfterMaxFailedAttempts(): void
+    {
+        $http = new class implements HttpFetcher {
+            public function get(string $url): array
+            {
+                return ['ok' => false, 'status' => 403, 'body' => '', 'error' => 'http_403'];
+            }
+        };
+        $dl = $this->downloader($http);
+        $r1 = $dl->downloadOne(10);
+        $r2 = $dl->downloadOne(10);
+        $r3 = $dl->downloadOne(10);
+        self::assertFalse($r1['permanent'] ?? false);
+        self::assertFalse($r2['permanent'] ?? false);
+        self::assertTrue($r3['permanent'] ?? false);
+
+        $row = (new CourtListenerDocumentStore($this->pdo))->getDocument(10);
+        self::assertSame(DocumentDownloader::STATUS_FAILED_PERMANENT, $row['download_status']);
+        self::assertSame(3, (int) $row['download_attempts']);
+        self::assertSame('http_403', $row['last_download_error']);
+
+        $pendingIds = array_column($dl->pendingDocuments(10), 'cl_document_id');
+        self::assertNotContains(10, array_map('intval', $pendingIds));
+    }
 }
