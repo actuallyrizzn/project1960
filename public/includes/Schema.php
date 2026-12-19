@@ -306,6 +306,9 @@ final class Schema
         // CL-I5 — pending-documents worklist for linked dockets with PACER-only docs
         self::ensurePendingDocumentsTable($pdo);
 
+        // CL-I6 — active PACER recap-fetch ledger + prayers tracker
+        self::ensureRecapFetchTables($pdo);
+
         // Shared pipeline + enrichment activity feed (Enrichment page)
         (new ActivityLog($pdo))->ensureTable();
 
@@ -574,6 +577,58 @@ final class Schema
         $pdo->exec(
             'CREATE INDEX IF NOT EXISTS idx_cl_pending_docs_status
              ON cl_pending_documents(status, last_checked_at)'
+        );
+    }
+
+    /** Quarterly PACER recap-fetch spend ledger and free prayers tracker (CL-I6). */
+    private static function ensureRecapFetchTables(PDO $pdo): void
+    {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS cl_recap_fetches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cl_fetch_id INTEGER NOT NULL UNIQUE,
+                cl_document_id INTEGER NOT NULL,
+                cl_docket_id INTEGER NOT NULL,
+                quarter TEXT NOT NULL,
+                request_type INTEGER NOT NULL DEFAULT 2,
+                status TEXT NOT NULL DEFAULT \'queued\',
+                cl_status_code INTEGER,
+                estimated_pages INTEGER,
+                estimated_cost_cents INTEGER NOT NULL DEFAULT 300,
+                actual_pages INTEGER,
+                actual_cost_cents INTEGER,
+                message TEXT,
+                submitted_at TEXT NOT NULL,
+                last_polled_at TEXT,
+                completed_at TEXT,
+                updated_at TEXT NOT NULL,
+                CHECK (status IN (\'queued\', \'processing\', \'succeeded\', \'failed\', \'auth_error\'))
+            )'
+        );
+        $pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_cl_recap_fetches_quarter
+             ON cl_recap_fetches(quarter, status)'
+        );
+        $pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_cl_recap_fetches_doc
+             ON cl_recap_fetches(cl_document_id)'
+        );
+        $pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_cl_recap_fetches_status
+             ON cl_recap_fetches(status, submitted_at)'
+        );
+
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS cl_prayers (
+                cl_document_id INTEGER PRIMARY KEY,
+                cl_prayer_id INTEGER,
+                cl_docket_id INTEGER,
+                status TEXT NOT NULL DEFAULT \'waiting\',
+                reason TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK (status IN (\'waiting\', \'granted\', \'error\'))
+            )'
         );
     }
 

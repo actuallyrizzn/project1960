@@ -20,12 +20,16 @@ use Project1960\CourtListener\ClientFactory;
 use Project1960\CourtListener\CurlHttpFetcher;
 use Project1960\CourtListener\DocumentDownloader;
 use Project1960\CourtListener\DocumentIngestor;
+use Project1960\CourtListener\PacerCredentials;
 use Project1960\CourtListener\PendingDocumentRechecker;
+use Project1960\CourtListener\RecapFetchJob;
 use Project1960\CourtListener\SdkIngestGateway;
+use Project1960\CourtListener\SdkRecapFetchGateway;
 use Project1960\CourtListenerDocumentStore;
 use Project1960\CourtListenerMatchFailureStore;
 use Project1960\Database;
 use Project1960\PendingDocumentStore;
+use Project1960\RecapFetchStore;
 use Project1960\Schema;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -38,6 +42,10 @@ $opts = getopt('', [
     'docket::',
     'no-backfill',
     'no-download',
+    'purchase',
+    'purchase-limit::',
+    'quarter-cap-cents::',
+    'no-pray',
     'dry-run',
     'verbose',
     'help',
@@ -57,8 +65,12 @@ Options:
   --min-age-hours=N  Min hours since last_checked_at (default 20)
   --docket=ID        Check a single specific CL docket ID (skips backfill)
   --no-backfill      Skip auto-populating cl_pending_documents from existing linked dockets
-  --no-download      Flip status to available without downloading PDF bytes
-  --dry-run          Query CL and report without modifying DB or downloading
+  --no-download           Flip status to available without downloading PDF bytes
+  --purchase              Run active PACER recap-fetch purchase pass + prayers (CL-I6)
+  --purchase-limit=N      Max recap-fetch submissions per run (default 10, bug armor)
+  --quarter-cap-cents=N   Quarterly PACER spend cap in cents (default 2800 = \$28.00)
+  --no-pray               Skip free CourtListener prayers when cap holds docs back
+  --dry-run               Query CL and report without modifying DB or downloading
   --verbose          Print per-docket transition details
   --help
 
@@ -79,6 +91,14 @@ $minAgeHours = isset($opts['min-age-hours']) && is_numeric($opts['min-age-hours'
 $singleDocket = isset($opts['docket']) && is_numeric($opts['docket']) ? (int) $opts['docket'] : null;
 $noBackfill = array_key_exists('no-backfill', $opts);
 $noDownload = array_key_exists('no-download', $opts);
+$purchase = array_key_exists('purchase', $opts);
+$purchaseLimit = isset($opts['purchase-limit']) && is_numeric($opts['purchase-limit'])
+    ? max(0, (int) $opts['purchase-limit'])
+    : RecapFetchJob::DEFAULT_DAILY_BUDGET;
+$quarterCapCents = isset($opts['quarter-cap-cents']) && is_numeric($opts['quarter-cap-cents'])
+    ? max(0, (int) $opts['quarter-cap-cents'])
+    : RecapFetchStore::DEFAULT_QUARTER_CAP_CENTS;
+$pray = !array_key_exists('no-pray', $opts);
 $dryRun = array_key_exists('dry-run', $opts);
 $verbose = array_key_exists('verbose', $opts);
 
@@ -238,5 +258,71 @@ if (!$dryRun) {
         $errors > 0 ? ActivityLog::STATUS_ERROR : ActivityLog::STATUS_SUCCESS,
         $summary
     );
+}
+
+if ($purchase) {
+    $creds = PacerCredentials::fromEnv();
+    if ($creds === null && !$dryRun) {
+        $msg = 'skip purchase: PACER_USERNAME / PACER_PASSWORD missing (load ~/.ssh/pacer-gov.pass)';
+        fwrite(STDERR, $msg . "\n");
+        $activity->record(ActivityLog::STAGE_CL_RECAP_FETCH, ActivityLog::STATUS_SKIPPED, $msg);
+    } else {
+        $fetchStore = new RecapFetchStore($pdo);
+        $fetchJob = new RecapFetchJob(
+            new SdkRecapFetchGateway($client),
+            $pdo,
+            $fetchStore,
+            $creds,
+            $docStore,
+            $ingestor,
+            $downloader,
+            $pendingStore
+        );
+        try {
+            $pStats = $fetchJob->run(
+                max(20, $purchaseLimit * 3),
+                budget: $purchaseLimit,
+                live: !$dryRun,
+                quarterCapCents: $quarterCapCents,
+                coreOnly: false,
+                docketId: $singleDocket,
+                prayOnCap: $pray,
+                poll: true,
+                download: !$noDownload
+            );
+            $pLine = 'Purchases: ' . RecapFetchJob::formatSummary($pStats);
+            fwrite(STDOUT, $pLine . "\n");
+            if (($pStats['cap_status'] ?? '') === 'CAPPED') {
+                fwrite(STDOUT, 'BUDGET_CAPPED — quarter resumes ' . $pStats['quarter_resets_at'] . "\n");
+            }
+            if (!empty($pStats['auth_error'])) {
+                fwrite(STDERR, "PACER_AUTH_ERROR — check ~/.ssh/pacer-gov.pass (180-day rotation)\n");
+            }
+            if ($verbose) {
+                fwrite(STDOUT, sprintf(
+                    "  polled=%d still_open=%d skipped_cap=%d skipped_budget=%d skipped_transcript=%d\n",
+                    (int) $pStats['polled'],
+                    (int) $pStats['still_open'],
+                    (int) $pStats['skipped_quarter_cap'],
+                    (int) $pStats['skipped_budget'],
+                    (int) $pStats['skipped_transcript']
+                ));
+            }
+            $errors += (int) ($pStats['errors'] ?? 0);
+            if (!$dryRun) {
+                $activity->record(
+                    ActivityLog::STAGE_CL_RECAP_FETCH,
+                    ($pStats['errors'] ?? 0) > 0 ? ActivityLog::STATUS_ERROR : ActivityLog::STATUS_SUCCESS,
+                    $pLine
+                );
+            }
+        } catch (Throwable $e) {
+            $errors++;
+            fwrite(STDERR, 'Purchase pass error: ' . $e->getMessage() . "\n");
+            if (!$dryRun) {
+                $activity->record(ActivityLog::STAGE_CL_RECAP_FETCH, ActivityLog::STATUS_ERROR, $e->getMessage());
+            }
+        }
+    }
 }
 exit($errors > 0 ? 2 : 0);
