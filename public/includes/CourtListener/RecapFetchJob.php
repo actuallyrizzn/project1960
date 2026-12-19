@@ -50,7 +50,7 @@ final class RecapFetchJob
      *
      * @return list<array<string, mixed>>
      */
-    public function candidates(int $limit, ?int $docketId = null, bool $coreOnly = false): array
+    public function candidates(int $limit, ?int $docketId = null, bool $coreOnly = false, bool $excludePrayed = false): array
     {
         $sql = "SELECT
                     d.cl_document_id,
@@ -65,6 +65,9 @@ final class RecapFetchJob
                 WHERE d.cl_document_id > 0
                   AND (d.filepath_or_url IS NULL OR d.filepath_or_url = '' OR d.download_status = 'skipped_pacer')
                   AND (d.download_status IS NULL OR d.download_status NOT IN ('done', 'fetch_requested', 'failed_permanent'))";
+        if ($excludePrayed) {
+            $sql .= ' AND NOT EXISTS (SELECT 1 FROM cl_prayers pr WHERE pr.cl_document_id = d.cl_document_id)';
+        }
         if ($docketId !== null && $docketId > 0) {
             $sql .= ' AND d.cl_docket_id = :docket';
         }
@@ -300,6 +303,8 @@ final class RecapFetchJob
         $rows = $this->candidates($limit, $docketId, $coreOnly);
         $stats['considered'] = count($rows);
         $submittedToday = 0;
+        /** @var array<int, true> $prayedThisRun */
+        $prayedThisRun = [];
 
         foreach ($rows as $row) {
             $docId = (int) $row['cl_document_id'];
@@ -311,7 +316,11 @@ final class RecapFetchJob
             if ($isTranscript) {
                 $stats['skipped_transcript']++;
                 if ($prayOnCap) {
+                    $prayedThisRun[$docId] = true;
                     $this->maybePray($docId, $dkId, 'transcript_uncapped', $live, $stats);
+                }
+                if ($stats['rate_limited']) {
+                    break;
                 }
                 continue;
             }
@@ -321,7 +330,11 @@ final class RecapFetchJob
                 $stats['skipped_quarter_cap']++;
                 $stats['cap_status'] = 'CAPPED';
                 if ($prayOnCap) {
+                    $prayedThisRun[$docId] = true;
                     $this->maybePray($docId, $dkId, 'quarter_budget_cap', $live, $stats);
+                }
+                if ($stats['rate_limited']) {
+                    break;
                 }
                 continue;
             }
@@ -390,6 +403,38 @@ final class RecapFetchJob
             $stats['cap_status'] = 'CAPPED';
         }
 
+        // Back-fill free prayers for unprayed docs when capped so docs past the initial $limit window
+        // (or added mid-quarter) are never starved behind already-prayed rows.
+        if ($prayOnCap && $stats['cap_status'] === 'CAPPED' && !$stats['auth_error'] && !$stats['rate_limited']) {
+            $backfillLimit = max(0, $limit - ($stats['prayed'] + $stats['would_pray']));
+            if ($backfillLimit > 0) {
+                foreach ($this->candidates($backfillLimit, $docketId, $coreOnly, excludePrayed: true) as $row) {
+                    $docId = (int) $row['cl_document_id'];
+                    if (isset($prayedThisRun[$docId])) {
+                        continue;
+                    }
+                    $dkId = (int) ($row['cl_docket_id'] ?? 0);
+                    $isTranscript = (bool) ($row['_is_transcript'] ?? false);
+                    if ($isTranscript) {
+                        $prayedThisRun[$docId] = true;
+                        $this->maybePray($docId, $dkId, 'transcript_uncapped', $live, $stats);
+                    } else {
+                        $estCents = RecapFetchStore::estimateCostCents(
+                            $row['_page_count'] ?? null,
+                            (bool) ($row['_is_free'] ?? false)
+                        );
+                        if (!$this->store->canAfford($estCents, $quarterCapCents, $q)) {
+                            $prayedThisRun[$docId] = true;
+                            $this->maybePray($docId, $dkId, 'quarter_budget_cap', $live, $stats);
+                        }
+                    }
+                    if ($stats['rate_limited']) {
+                        break;
+                    }
+                }
+            }
+        }
+
         return $stats;
     }
 
@@ -429,6 +474,10 @@ final class RecapFetchJob
             $pid = isset($resp['id']) && is_numeric($resp['id']) ? (int) $resp['id'] : null;
             $this->store->recordPrayer($docId, $pid, $docketId, RecapFetchStore::PRAYER_WAITING, $reason);
             $stats['prayed']++;
+        } catch (RateLimitException) {
+            $stats['rate_limited'] = true;
+            $stats['errors']++;
+            $stats['error_messages'][] = "prayer doc #{$docId}: rate_limited";
         } catch (\Throwable $e) {
             $this->store->recordPrayer($docId, null, $docketId, RecapFetchStore::PRAYER_ERROR, $reason);
             $stats['errors']++;

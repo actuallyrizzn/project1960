@@ -297,4 +297,72 @@ final class RecapFetchJobTest extends TestCase
         self::assertNull(RecapFetchJob::extractRawMeta('{bad')['page_count']);
         self::assertNull(RecapFetchJob::extractRawMeta(null)['page_count']);
     }
+
+    public function testCappedPrayerBackfillDoesNotStarveBehindAlreadyPrayedDocs(): void
+    {
+        $docStore = new CourtListenerDocumentStore($this->pdo);
+        $docStore->upsertDocument([
+            'cl_document_id' => 6,
+            'cl_docket_id' => 1,
+            'description' => 'Sentencing Memorandum',
+            'filepath_or_url' => null,
+            'raw_json' => json_encode(['id' => 6, 'is_available' => false, 'pacer_doc_id' => '666', 'page_count' => 5]),
+        ]);
+
+        $store = new RecapFetchStore($this->pdo);
+        $job = new RecapFetchJob($this->gateway(), $this->pdo, $store, $this->creds());
+
+        // Cap already at 0, limit=2: run 1 prays oldest 2 eligible (1, 2)
+        $r1 = $job->run(2, budget: 2, live: true, quarterCapCents: 0, quarter: '2026-Q4', poll: false);
+        self::assertSame('CAPPED', $r1['cap_status']);
+        self::assertSame(2, $r1['prayed']);
+        self::assertSame([1, 2], $this->prayers);
+        self::assertCount(0, $this->calls);
+
+        // Run 2: must skip already-prayed 1 & 2 and back-fill unprayed 5 (transcript) & 6
+        $r2 = $job->run(2, budget: 2, live: true, quarterCapCents: 0, quarter: '2026-Q4', poll: false);
+        self::assertSame('CAPPED', $r2['cap_status']);
+        self::assertSame(2, $r2['prayed']);
+        self::assertSame([1, 2, 5, 6], $this->prayers);
+
+        // Mid-quarter addition #7 arrives while still capped -> run 3 prays it without duplicating 1,2,5,6
+        $docStore->upsertDocument([
+            'cl_document_id' => 7,
+            'cl_docket_id' => 1,
+            'description' => 'Order Setting Hearing',
+            'filepath_or_url' => null,
+            'raw_json' => json_encode(['id' => 7, 'is_available' => false, 'pacer_doc_id' => '777', 'page_count' => 2]),
+        ]);
+        $r3 = $job->run(2, budget: 2, live: true, quarterCapCents: 0, quarter: '2026-Q4', poll: false);
+        self::assertSame(1, $r3['prayed']);
+        self::assertSame([1, 2, 5, 6, 7], $this->prayers);
+
+        // Dry-run does not double-count unprayed doc #8 across main loop and backfill
+        $docStore->upsertDocument([
+            'cl_document_id' => 8,
+            'cl_docket_id' => 1,
+            'description' => 'Notice of Appeal',
+            'filepath_or_url' => null,
+            'raw_json' => json_encode(['id' => 8, 'is_available' => false, 'pacer_doc_id' => '888', 'page_count' => 3]),
+        ]);
+        $rDry = $job->run(2, budget: 2, live: false, quarterCapCents: 0, quarter: '2026-Q4', poll: false);
+        self::assertSame(1, $rDry['would_pray']);
+
+        // Quarter reset (2027-Q1, OPEN cap): previously-prayed doc #1 is still eligible for purchase
+        $rOpen = $job->run(1, budget: 1, live: true, quarterCapCents: 2800, quarter: '2027-Q1', poll: false);
+        self::assertSame(1, $rOpen['submitted']);
+        self::assertSame(1, $this->calls[0]['recap_document']);
+
+        // Prayer rate-limit does not poison cl_prayers with an error row (remains retryable)
+        $gwRl = new class implements RecapFetchGateway {
+            public function requestFetch(array $payload): array { return []; }
+            public function getFetch(int $fetchId): array { return []; }
+            public function createPrayer(int $recapDocumentId): array { throw new RateLimitException('429'); }
+            public function getRecapDocument(int $recapDocumentId): array { return []; }
+        };
+        $rRl = (new RecapFetchJob($gwRl, $this->pdo, $store, $this->creds()))
+            ->run(2, budget: 2, live: true, quarterCapCents: 0, quarter: '2026-Q4', poll: false);
+        self::assertTrue($rRl['rate_limited']);
+        self::assertFalse($store->hasPrayer(8));
+    }
 }
